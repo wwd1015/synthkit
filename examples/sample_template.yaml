@@ -1,0 +1,12 @@
+target_rows: 5000
+actions:
+  id: drop                    # Remove ID column from output
+  name: anonymize:name        # Replace with fake person names
+  email: anonymize:email      # Replace with fake emails
+  phone: anonymize:phone      # Replace with fake phone numbers
+  dob: synthesize:gaussian    # Model and generate similar date distribution (fast)
+  income: synthesize:ctgan    # Learn income distribution using deep learning (high quality)
+  address: anonymize:address  # Replace with fake addresses
+  state: keep                 # Keep state values as-is (or shuffle for variety)
+  zipcode: anonymize:zipcode  # Replace with fake zip codes
+  company: anonymize:company  # Replace with fake company names

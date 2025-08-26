@@ -1,0 +1,14 @@
+include README.md
+include LICENSE
+include CHANGELOG.md
+include requirements.txt
+include requirements-dev.txt
+include tox.ini
+recursive-include synthkit *.py
+recursive-include docs *.rst *.py *.md Makefile
+recursive-include examples *.py *.yaml *.yml
+recursive-include tests *.py
+global-exclude *.pyc
+global-exclude __pycache__
+global-exclude *.so
+global-exclude .DS_Store
