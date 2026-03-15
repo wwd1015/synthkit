@@ -5,31 +5,25 @@
 
 Template-driven synthetic data generation with anonymization and synthesis capabilities.
 
-## 🚀 Features
+## Features
 
 - **Template-based configuration**: Define data transformations using simple YAML/JSON templates
 - **Multiple data actions**:
   - `drop`: Remove columns from output
   - `keep`: Preserve columns as-is
   - `anonymize:<type>`: Replace with realistic fake data using Faker
-  - `synthesize:<method>`: Generate statistically similar synthetic data using SDV
+  - `synthesize`: Generate statistically similar synthetic data using SDV
+- **Correlation-preserving synthesis**: All columns are fed to the synthesizer together, preserving inter-column relationships
 - **Multiple data formats**: Support for CSV, JSON, Excel, and Parquet files
+- **Structured results**: `GenerationResult` return type with metadata (columns dropped/anonymized/synthesized, fallback status)
+- **Quality reports**: Compare synthetic data against originals with per-column and correlation metrics
+- **Plugin registry**: Register custom anonymization types via `Anonymizer.register()` or the `@register_type` decorator
 - **Command-line interface**: Easy-to-use CLI for common tasks
 - **Programmatic API**: Python API for integration into existing workflows
-- **Reproducible**: Seed support for consistent results
-- **Extensible**: Modular design for easy extension
+- **Reproducible**: Isolated RNG per processor instance — no global state mutation
+- **Extensible**: Modular design with separated I/O (`DataIO`), processing (`DataProcessor`), and orchestration (`SynthKit`)
 
-## 📦 Installation
-
-### From Internal Artifactory
-
-```bash
-# Configure pip to use your internal artifactory
-pip install synthkit --index-url https://your-artifactory.company.com/api/pypi/pypi/simple/
-
-# Or with pip.conf configuration
-pip install synthkit
-```
+## Installation
 
 ### Using Requirements File
 
@@ -41,25 +35,11 @@ pip install -r requirements.txt
 pip install -r requirements-dev.txt
 ```
 
-### From GitHub Enterprise
-
-```bash
-# Install directly from GitHub repository
-pip install git+https://github.enterprise.com/your-org/synthkit.git
-
-# Install specific version/branch
-pip install git+https://github.enterprise.com/your-org/synthkit.git@v0.1.0
-pip install git+https://github.enterprise.com/your-org/synthkit.git@main
-
-# For development with SSH
-pip install git+ssh://git@github.enterprise.com/your-org/synthkit.git
-```
-
 ### Local Development
 
 ```bash
 # Clone and install in development mode
-git clone https://github.enterprise.com/your-org/synthkit.git
+git clone <repo-url>
 cd synthkit
 pip install -e .
 
@@ -67,7 +47,7 @@ pip install -e .
 pip install -e ".[dev]"
 ```
 
-## ⚡ Quick Start
+## Quick Start
 
 ### 1. Command Line Usage
 
@@ -90,69 +70,110 @@ synthkit info data.csv
 
 ```python
 from synthkit import SynthKit
-import pandas as pd
 
 # Initialize with optional seed for reproducibility
-synthkit = SynthKit(seed=42)
+sk = SynthKit(seed=42)
 
-# Generate from files
-synthetic_data = synthkit.generate(
+# Generate from files — returns a GenerationResult
+result = sk.generate(
     data_source="data.csv",
     template="template.yaml",
     output_path="synthetic_output.csv"
 )
 
-# Generate from DataFrame directly
-df = pd.read_csv("data.csv")
-template_dict = {
-    "target_rows": 1000,
-    "actions": {
-        "name": "anonymize:name",
-        "income": "synthesize:ctgan",
-        "state": "keep"
-    }
-}
-synthetic_data = synthkit.generate(
-    data_source=df,  # DataFrame input
-    template=template_dict
-)
+# Access the DataFrame
+print(result.data.head())
+
+# Inspect metadata
+print(result.columns_dropped)
+print(result.columns_anonymized)
+print(result.columns_synthesized)
+print(result.synthesis_method)
+print(result.fallback_used)
 ```
 
-### 3. Template Example
+### 3. Quality Report
 
-```yaml
-target_rows: 5000
-default_action: keep          # Default for columns not listed below
-actions:
-  "*_id": anonymize:unique_id # Generate sequential IDs (1, 2, 3, ...)
-  "*name*": anonymize:name    # Anonymize all name columns
-  "*email*": anonymize:email  # Anonymize all email columns  
-  "*phone*": anonymize:phone  # Anonymize all phone columns
-  age: synthesize:gaussian    # Model age distribution (fast)
-  income: synthesize:ctgan    # Learn income distribution using deep learning (high quality)
-  state: keep                 # Keep state values as-is
+```python
+import pandas as pd
+from synthkit import SynthKit
+
+original = pd.read_csv("data.csv")
+sk = SynthKit(seed=42)
+result = sk.generate(original, "template.yaml")
+
+report = result.quality_report(original)
+# Per-column: mean, std, mean_diff_pct
+print(report['per_column'])
+# Overall: correlation matrix MAE
+print(report['overall']['correlation_mae'])
 ```
 
-**For Large Datasets (100+ Columns)**:
+### 4. Custom Anonymization Types
+
+```python
+from synthkit import Anonymizer
+
+# Register via classmethod
+Anonymizer.register('employee_id', lambda: f"EMP-{__import__('random').randint(1000, 9999)}")
+
+# Or via decorator
+@Anonymizer.register_type('department_code')
+def gen_dept():
+    import random
+    return random.choice(['ENG', 'MKT', 'FIN', 'OPS'])
+```
+
+### 5. Template Examples
+
+**Basic template** — methods are specified inline and normalized automatically:
 ```yaml
 target_rows: 5000
-default_action: synthesize:gaussian  # Synthesize most columns
+default_action: keep
 actions:
-  "*_id": anonymize:unique_id         # Generate unique IDs (1, 2, 3, ...)
-  "*name*": anonymize:name            # Anonymize all name fields  
-  "*email*": anonymize:email          # Anonymize all email fields
-  "*ssn*": anonymize:ssn             # Anonymize SSNs
-  status: keep                        # Keep specific columns as-is
+  "*_id": anonymize:unique_id
+  "*name*": anonymize:name
+  "*email*": anonymize:email
+  age: synthesize:gaussian
+  income: synthesize:gaussian
+  state: keep
+```
+
+**Template-level synthesis method** — use bare `synthesize` with a global method:
+```yaml
+target_rows: 5000
+synthesis_method: ctgan
+default_action: keep
+actions:
+  "*_id": anonymize:unique_id
+  "*name*": anonymize:name
+  age: synthesize
+  income: synthesize
+  state: keep
+```
+
+**For large datasets (100+ columns)**:
+```yaml
+target_rows: 5000
+synthesis_method: gaussian
+default_action: synthesize
+actions:
+  "*_id": anonymize:unique_id
+  "*name*": anonymize:name
+  "*email*": anonymize:email
+  "*ssn*": anonymize:ssn
+  status: keep
   category: keep
 ```
 
-**Key Features**:
+**Key features**:
+- **`synthesis_method`**: Set the method once at template level instead of repeating per-column
 - **`default_action`**: Handles undefined columns automatically
 - **Wildcard patterns**: `*_id`, `*name*`, `user_*` for bulk actions
 - **Unique ID generation**: `anonymize:unique_id` creates sequential numbers
-- **No need to define every column individually**
+- Mixed synthesis methods in the same template are disallowed (use one method globally)
 
-## 🎭 Anonymization Types
+## Anonymization Types
 
 SynthKit supports 20+ anonymization types via Faker:
 
@@ -166,9 +187,11 @@ SynthKit supports 20+ anonymization types via Faker:
 - `text`, `sentence`, `word`
 - `unique_id` (generates sequential numbers: 1, 2, 3, ...)
 
+Custom types can be added via `Anonymizer.register()` or `@Anonymizer.register_type()`.
+
 View all types: `synthkit list-anonymizers`
 
-## 🧠 Synthesis Methods
+## Synthesis Methods
 
 SynthKit supports multiple synthesis approaches via the SDV (Synthetic Data Vault) library:
 
@@ -178,14 +201,14 @@ SynthKit supports multiple synthesis approaches via the SDV (Synthetic Data Vaul
   - Good baseline choice for most datasets
   - Works well with mixed data types
 
-### Deep Learning Methods  
+### Deep Learning Methods
 - **`ctgan`**: Conditional Tabular GAN
   - Deep learning approach using Generative Adversarial Networks
   - Excellent for complex data patterns and mixed data types
   - Handles categorical data very well
   - Longer training time but high-quality results
 
-- **`tvae`**: Tabular Variational AutoEncoder  
+- **`tvae`**: Tabular Variational AutoEncoder
   - Variational autoencoder approach for tabular data
   - Good for high-dimensional datasets
   - Faster than CTGAN while maintaining quality
@@ -200,40 +223,45 @@ SynthKit supports multiple synthesis approaches via the SDV (Synthetic Data Vaul
 
 View all methods: `synthkit list-synthesizers`
 
-## 📚 Examples
+## Architecture
 
-See the `examples/` directory for complete usage examples including:
-- Sample data generation (no external files required)
-- Python usage examples
-- Different synthesis scenarios
-- Privacy-focused templates
-- Method comparisons
+```
+synthkit/
+  __init__.py          # Public API exports
+  synthkit.py          # SynthKit orchestrator
+  processors.py        # DataProcessor — correlation-preserving pipeline
+  anonymizers.py       # Anonymizer with plugin registry
+  template.py          # Template dataclass + TemplateParser
+  pattern_matcher.py   # Wildcard pattern expansion
+  io.py                # DataIO — load/save CSV, JSON, Excel, Parquet
+  result.py            # GenerationResult + quality_report()
+  cli.py               # Click CLI
+```
 
-## 🛠️ CLI Commands
+**Key classes**:
+| Class | Purpose |
+|---|---|
+| `SynthKit` | Main entry point — `generate()`, `create_template()`, `get_column_info()` |
+| `GenerationResult` | Structured output — `.data`, `.columns_dropped`, `.quality_report()`, etc. |
+| `DataProcessor` | Core pipeline — categorize, synthesize all columns together, post-process anonymization |
+| `DataIO` | Static I/O methods — `load_data()`, `save_data()` |
+| `Anonymizer` | Faker-based anonymization with plugin registry |
+| `Template` / `TemplateParser` | Template schema with `synthesis_method` field |
+
+## CLI Commands
 
 - `synthkit generate <data> <template>` - Generate synthetic data
 - `synthkit create-template <data>` - Create template from data
-- `synthkit info <data>` - Show data column information  
+- `synthkit info <data>` - Show data column information
 - `synthkit list-anonymizers` - List available anonymization types
 - `synthkit list-synthesizers` - List available synthesis methods with descriptions
 
-## 📖 Documentation
-
-Build documentation locally:
-
-```bash
-pip install -e ".[docs]"
-cd docs
-make html
-# Open docs/_build/html/index.html in your browser
-```
-
-## 🧪 Development
+## Development
 
 ### Setup
 
 ```bash
-git clone https://github.enterprise.com/your-org/synthkit.git
+git clone <repo-url>
 cd synthkit
 pip install -e ".[dev]"
 ```
@@ -247,35 +275,18 @@ pytest
 ### Linting
 
 ```bash
-black synthkit tests examples
-isort synthkit tests examples
-flake8 synthkit tests examples
+black synthkit tests
+isort synthkit tests
+flake8 synthkit tests
 mypy synthkit
 ```
 
-### Documentation
-
-```bash
-cd docs
-make html
-```
-
-## 🤝 Contributing
-
-We welcome contributions! Please see our [Contributing Guide](CONTRIBUTING.md) for details.
-
-## 📄 License
+## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-## 🙏 Acknowledgments
+## Acknowledgments
 
 - [SDV](https://github.com/sdv-dev/SDV) - Synthetic Data Vault for data synthesis
 - [Faker](https://github.com/joke2k/faker) - For data anonymization
 - [Click](https://github.com/pallets/click) - For the command-line interface
-
-## 🔗 Links
-
-- [Source Code](https://github.enterprise.com/your-org/synthkit)
-- [Issue Tracker](https://github.enterprise.com/your-org/synthkit/issues)
-- [Internal Documentation](https://your-company-docs.com/synthkit)

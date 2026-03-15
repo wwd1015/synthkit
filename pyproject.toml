@@ -1,6 +1,6 @@
 [project]
 name = "synthkit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Template-driven synthetic data generation with anonymization and synthesis capabilities"
 readme = "README.md"
 requires-python = ">=3.8"
