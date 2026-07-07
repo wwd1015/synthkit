@@ -4,7 +4,7 @@ Installation
 Requirements
 ------------
 
-SynthKit requires Python 3.8 or later and the following dependencies:
+SynthKit requires Python 3.11 or later and the following dependencies:
 
 * pandas >= 1.3.0
 * pyyaml >= 6.0

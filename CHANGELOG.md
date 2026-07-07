@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Example**: `examples/npi_suggestion_example.py` — catalog discovery → NPI metadata extraction → suggestion → template.
 - New test files: `test_metadata.py`, `test_advisor.py`, `test_cli_metadata.py`
 
+### Changed
+- **Minimum Python lowered to 3.11** (`requires-python = ">=3.11"`): nothing in the codebase needs 3.12-only features. Black/mypy targets, `.python-version`, tox envlist, CI matrix (3.11/3.12/3.13), and docs updated to match.
+
 ## [0.2.0] - 2026-03-15
 
 ### Fixed
