@@ -12,6 +12,9 @@ from .template import Template, TemplateParser
 from .processors import DataProcessor
 from .io import DataIO
 from .result import GenerationResult
+from .advisor import SynthesisAdvisor, SuggestionResult
+from .metadata import DatasetMetadata
+from .metadata_client import MetadataClient, get_metadata_client
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +105,89 @@ class SynthKit:
             logger.info("Template saved to: %s", output_path)
 
         return template
+
+    def fetch_metadata(
+        self,
+        dataset_id: str,
+        client: Optional[MetadataClient] = None,
+        api_url: Optional[str] = None,
+        api_token: Optional[str] = None,
+    ) -> DatasetMetadata:
+        """
+        Fetch dataset metadata (including NPI classification) from the
+        internal catalog API
+
+        Args:
+            dataset_id: Catalog identifier of the dataset
+            client: Pre-configured MetadataClient (overrides api_url/api_token)
+            api_url: Base URL of the internal metadata API; falls back to the
+                SYNTHKIT_API_URL environment variable, then to the offline
+                placeholder catalog
+            api_token: Bearer token for the API; falls back to SYNTHKIT_API_TOKEN
+
+        Returns:
+            DatasetMetadata with per-column NPI classification
+        """
+        client = client or get_metadata_client(api_url=api_url, api_token=api_token)
+        return client.get_dataset_metadata(dataset_id)
+
+    def suggest_template(
+        self,
+        data_source: Union[str, pd.DataFrame],
+        dataset_id: Optional[str] = None,
+        metadata: Optional[DatasetMetadata] = None,
+        client: Optional[MetadataClient] = None,
+        api_url: Optional[str] = None,
+        api_token: Optional[str] = None,
+        target_rows: int = 1000,
+        synthesis_method: str = "gaussian",
+        output_path: Optional[str] = None,
+    ) -> SuggestionResult:
+        """
+        Suggest per-column actions (which columns to synthesize, anonymize,
+        keep, or drop) and build a ready-to-use template
+
+        NPI classification from the internal catalog API takes priority;
+        columns without catalog metadata fall back to column-name patterns
+        and dtype/cardinality heuristics.
+
+        Args:
+            data_source: Path to data file or pandas DataFrame
+            dataset_id: Optional catalog dataset id to fetch NPI metadata for
+            metadata: Pre-fetched DatasetMetadata (overrides dataset_id)
+            client: Pre-configured MetadataClient
+            api_url: Base URL of the internal metadata API (or SYNTHKIT_API_URL)
+            api_token: Bearer token for the API (or SYNTHKIT_API_TOKEN)
+            target_rows: Number of synthetic rows the template should target
+            synthesis_method: Synthesis method to set on the template
+            output_path: Optional path to save the suggested template YAML
+
+        Returns:
+            SuggestionResult with the template, per-column suggestions, and
+            the metadata used (if any)
+        """
+        df = self._resolve_data(data_source)
+
+        if metadata is None and dataset_id is not None:
+            metadata = self.fetch_metadata(
+                dataset_id, client=client, api_url=api_url, api_token=api_token
+            )
+
+        advisor = SynthesisAdvisor()
+        suggestions = advisor.suggest(df, metadata=metadata)
+        template = advisor.build_template(
+            suggestions,
+            target_rows=target_rows,
+            synthesis_method=synthesis_method,
+        )
+
+        if output_path:
+            TemplateParser.to_file(template, output_path)
+            logger.info("Suggested template saved to: %s", output_path)
+
+        return SuggestionResult(
+            template=template, suggestions=suggestions, metadata=metadata
+        )
 
     def get_column_info(self, data_source: Union[str, pd.DataFrame]) -> pd.DataFrame:
         """

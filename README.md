@@ -18,6 +18,9 @@ Template-driven synthetic data generation with anonymization and synthesis capab
 - **Structured results**: `GenerationResult` return type with metadata (columns dropped/anonymized/synthesized, fallback status)
 - **Quality reports**: Compare synthetic data against originals with per-column and correlation metrics
 - **Plugin registry**: Register custom anonymization types via `Anonymizer.register()` or the `@register_type` decorator
+- **NPI metadata integration**: Connect to an internal metadata catalog API (with an offline placeholder) to extract column-level NPI (Nonpublic Personal Information) classification
+- **Automatic column suggestions**: `synthkit suggest` recommends which columns to synthesize, anonymize, keep, or drop — driven by NPI metadata, column-name patterns, and dtype heuristics — and emits a ready-to-use template
+- **Agent skills**: `.claude/skills/` packages the metadata → suggestion → generation workflow for Claude Code / Agent SDK sessions
 - **Command-line interface**: Easy-to-use CLI for common tasks
 - **Programmatic API**: Python API for integration into existing workflows
 - **Reproducible**: Isolated RNG per processor instance — no global state mutation
@@ -109,7 +112,73 @@ print(report['per_column'])
 print(report['overall']['correlation_mae'])
 ```
 
-### 4. Custom Anonymization Types
+### 4. NPI Metadata & Automatic Column Suggestions
+
+SynthKit can connect to an internal metadata catalog API, extract column-level
+NPI classification, and automatically suggest which columns should be
+synthesized, anonymized, kept, or dropped.
+
+**Configuration** — resolved in this order:
+1. `--api-url` / `api_url=` argument
+2. `SYNTHKIT_API_URL` environment variable (token via `SYNTHKIT_API_TOKEN`)
+3. Offline **placeholder catalog** (sample `customers` and `transactions` datasets) when no API is configured
+
+```bash
+# Discover datasets and inspect NPI metadata
+synthkit list-datasets
+synthkit metadata customers
+synthkit metadata customers --json
+
+# Suggest per-column actions and write a ready-to-use template
+synthkit suggest data.csv --dataset-id customers -o template.yaml
+
+# Heuristics only (no catalog entry), machine-readable output
+synthkit suggest data.csv --json
+```
+
+```python
+from synthkit import SynthKit
+
+sk = SynthKit(seed=42)
+
+# Extract NPI metadata from the internal API (or placeholder)
+meta = sk.fetch_metadata("customers")  # api_url="https://..." to override
+for col in meta.columns:
+    print(col.name, col.npi_classification.value, col.npi_type)
+
+# Suggest actions and build a template
+result = sk.suggest_template(
+    "data.csv",
+    dataset_id="customers",      # optional — heuristics-only without it
+    target_rows=1000,
+    output_path="template.yaml",
+)
+print(result.summary_frame())            # column, action, reason, confidence
+print(result.columns_to_synthesize)      # e.g. ['account_balance', 'annual_income']
+print(result.columns_to_anonymize)       # e.g. ['ssn', 'email', 'full_name']
+
+# Generate straight from the suggested template
+generated = sk.generate("data.csv", result.template)
+```
+
+**How suggestions are made** (priority order):
+
+| Source | Confidence | Rule |
+|---|---|---|
+| Catalog NPI metadata | high | `direct_identifier` → anonymize (or drop), `quasi_identifier` → anonymize/synthesize, `sensitive` → synthesize, `non_npi` → keep |
+| Column-name patterns | medium | `ssn`, `email`, `*name*`, `salary`, `balance`, `dob`, … |
+| Dtype/cardinality | low | numeric/datetime → synthesize; near-unique strings → identifier; low-cardinality categoricals → keep |
+
+### 5. Agent Skills
+
+The repo ships skills under `.claude/skills/` so Claude Code / Agent SDK
+sessions can drive the workflow end-to-end:
+
+- **`npi-metadata`** — fetch dataset/column NPI metadata from the internal API
+- **`suggest-synthesis-columns`** — recommend per-column actions and build a template
+- **`generate-synthetic-data`** — run generation and verify quality
+
+### 6. Custom Anonymization Types
 
 ```python
 from synthkit import Anonymizer
@@ -124,7 +193,7 @@ def gen_dept():
     return random.choice(['ENG', 'MKT', 'FIN', 'OPS'])
 ```
 
-### 5. Template Examples
+### 7. Template Examples
 
 **Basic template** — methods are specified inline and normalized automatically:
 ```yaml
@@ -235,7 +304,12 @@ synthkit/
   pattern_matcher.py   # Wildcard pattern expansion
   io.py                # DataIO — load/save CSV, JSON, Excel, Parquet
   result.py            # GenerationResult + quality_report()
+  metadata.py          # ColumnMetadata/DatasetMetadata + NPIClassification
+  metadata_client.py   # Internal API client + offline placeholder catalog
+  advisor.py           # SynthesisAdvisor — NPI-aware column suggestions
   cli.py               # Click CLI
+.claude/skills/        # Agent skills (npi-metadata, suggest-synthesis-columns,
+                       # generate-synthetic-data)
 ```
 
 **Key classes**:
@@ -247,11 +321,17 @@ synthkit/
 | `DataIO` | Static I/O methods — `load_data()`, `save_data()` |
 | `Anonymizer` | Faker-based anonymization with plugin registry |
 | `Template` / `TemplateParser` | Template schema with `synthesis_method` field |
+| `SynthesisAdvisor` | NPI-aware per-column suggestions — `suggest()`, `build_template()` |
+| `MetadataClient` | Catalog API interface — `InternalAPIClient` (HTTP) and `PlaceholderMetadataClient` (offline) |
+| `DatasetMetadata` / `ColumnMetadata` | NPI metadata models with `NPIClassification` enum |
 
 ## CLI Commands
 
 - `synthkit generate <data> <template>` - Generate synthetic data
 - `synthkit create-template <data>` - Create template from data
+- `synthkit suggest <data> [--dataset-id ID]` - Suggest columns to synthesize/anonymize from NPI metadata + heuristics
+- `synthkit metadata <dataset-id>` - Fetch NPI metadata from the internal catalog API
+- `synthkit list-datasets` - List datasets available in the metadata catalog
 - `synthkit info <data>` - Show data column information
 - `synthkit list-anonymizers` - List available anonymization types
 - `synthkit list-synthesizers` - List available synthesis methods with descriptions

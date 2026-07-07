@@ -91,8 +91,10 @@ Table of Contents
 
    api/synthkit
    api/template
-   api/processors  
+   api/processors
    api/anonymizers
+   api/metadata
+   api/advisor
    api/cli
 
 .. toctree::

@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-07-07
+
+### Added
+- **NPI metadata integration** (`synthkit/metadata.py`, `synthkit/metadata_client.py`): `DatasetMetadata`/`ColumnMetadata` models with an `NPIClassification` enum (`direct_identifier`, `quasi_identifier`, `sensitive`, `non_npi`, `unknown`). `InternalAPIClient` talks to the internal metadata catalog API (`SYNTHKIT_API_URL`/`SYNTHKIT_API_TOKEN` or explicit `api_url=`); `PlaceholderMetadataClient` serves an offline sample catalog (`customers`, `transactions`) when no API is configured. `get_metadata_client()` selects the backend automatically.
+- **Automatic column suggestions** (`synthkit/advisor.py`): `SynthesisAdvisor` recommends a template action per column — catalog NPI classification first (direct identifiers → anonymize/drop, quasi-identifiers → anonymize/synthesize, sensitive → synthesize, non-NPI → keep), then column-name NPI patterns, then dtype/cardinality heuristics. Each `ColumnSuggestion` carries a reason, source, and confidence.
+- **`SynthKit.fetch_metadata()`** and **`SynthKit.suggest_template()`**: fetch catalog metadata and produce a `SuggestionResult` (validated `Template`, per-column suggestions, `columns_to_synthesize`/`columns_to_anonymize`, `summary_frame()`), optionally saved to YAML.
+- **New CLI commands**: `synthkit suggest` (with `--dataset-id`, `--api-url`, `--json`, `-o`), `synthkit metadata`, `synthkit list-datasets`.
+- **Agent skills** (`.claude/skills/`): `npi-metadata`, `suggest-synthesis-columns`, and `generate-synthetic-data` package the workflow for Claude Code / Agent SDK sessions.
+- **Example**: `examples/npi_suggestion_example.py` — catalog discovery → NPI metadata extraction → suggestion → template.
+- New test files: `test_metadata.py`, `test_advisor.py`, `test_cli_metadata.py`
+
 ## [0.2.0] - 2026-03-15
 
 ### Fixed
