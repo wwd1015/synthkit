@@ -20,7 +20,7 @@ Template-driven synthetic data generation with anonymization and synthesis capab
 - **Plugin registry**: Register custom anonymization types via `Anonymizer.register()` or the `@register_type` decorator
 - **NPI metadata integration**: Connect to an internal metadata catalog API (with an offline placeholder) to extract column-level NPI (Nonpublic Personal Information) classification
 - **Automatic suggestions**: `synthkit suggest` recommends which columns to synthesize, anonymize, keep, or drop — and which synthesis method to use — driven by NPI metadata, column-name patterns, and dtype heuristics, emitting a ready-to-use template
-- **Agent skills**: `.claude/skills/` packages the suggest → confirm → generate workflow for Claude Code / Agent SDK sessions
+- **Agent skill**: `.claude/skills/synthkit` packages the metadata → suggest → confirm → generate workflow for Claude Code / Agent SDK sessions
 
 ## How It Works — the Agentic Workflow
 
@@ -30,7 +30,7 @@ generated directly.
 
 ```mermaid
 flowchart LR
-    A["User: 'synthesize data.csv'"] --> B[Claude invokes<br/>auto-synthesize skill]
+    A["User: 'synthesize data.csv'"] --> B[Claude invokes<br/>synthkit skill]
     B --> C{Dataset in<br/>metadata catalog?}
     C -- yes --> D[Internal API:<br/>NPI classification<br/>per column]
     C -- no --> E[Best guess:<br/>name patterns +<br/>dtype heuristics]
@@ -42,7 +42,7 @@ flowchart LR
 ```
 
 1. **Ask** — the user points Claude at a dataset ("make a safe synthetic
-   copy of `customers.csv`"). Claude picks up the `auto-synthesize` skill.
+   copy of `customers.csv`"). Claude picks up the `synthkit` skill.
 2. **Suggest** — SynthKit connects to the internal metadata API (or the
    built-in placeholder catalog) and extracts each column's NPI
    classification. Columns the catalog doesn't know are classified by
@@ -219,16 +219,14 @@ The synthesis **method** is recommended from the data shape (override with
 | ≥50% categorical synthesized columns, 5000+ rows | `ctgan` — models categorical data best |
 | 50+ synthesized columns, 5000+ rows | `tvae` — handles high dimensionality |
 
-### 5. Agent Skills
+### 5. Agent Skill
 
-The repo ships skills under `.claude/skills/` so Claude Code / Agent SDK
-sessions can drive the workflow end-to-end:
-
-- **`auto-synthesize`** — the primary flow: suggest fields + method, get the
-  user's confirmation, then generate the synthetic data directly
-- **`npi-metadata`** — fetch dataset/column NPI metadata from the internal API
-- **`suggest-synthesis-columns`** — recommend per-column actions + method and build a template
-- **`generate-synthetic-data`** — run generation and verify quality
+The repo ships a single consolidated skill, `.claude/skills/synthkit`, so
+Claude Code / Agent SDK sessions can drive the whole workflow — extract NPI
+metadata, suggest fields + method, get the user's confirmation, generate,
+and report quality. The skill is written with early exits: a metadata-only
+question stops after the lookup, a template request stops after the
+suggestion, and only a confirmed plan proceeds to generation.
 
 ### 6. Custom Anonymization Types
 
@@ -360,8 +358,8 @@ synthkit/
   metadata_client.py   # Internal API client + offline placeholder catalog
   advisor.py           # SynthesisAdvisor — NPI-aware column suggestions
   cli.py               # Click CLI
-.claude/skills/        # Agent skills (auto-synthesize, npi-metadata,
-                       # suggest-synthesis-columns, generate-synthetic-data)
+.claude/skills/
+  synthkit/SKILL.md    # Agent skill — metadata → suggest → confirm → generate
 ```
 
 **Key classes**:

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`SynthKit.fetch_metadata()`** and **`SynthKit.suggest_template()`**: fetch catalog metadata and produce a `SuggestionResult` (validated `Template`, per-column suggestions, `columns_to_synthesize`/`columns_to_anonymize`, `summary_frame()`), optionally saved to YAML.
 - **New CLI commands**: `synthkit suggest` (with `--dataset-id`, `--api-url`, `--json`, `-o`), `synthkit metadata`, `synthkit list-datasets`.
 - **Synthesis method recommendation**: `SynthesisAdvisor.recommend_method()` picks `gaussian`/`ctgan`/`tvae` from the data shape (row count, synthesized-column count, categorical share) with a human-readable reason. `suggest_template()` auto-recommends when `synthesis_method` is not given; `SuggestionResult` exposes `synthesis_method` and `method_reason`, and `synthkit suggest` prints them (JSON output now wraps suggestions in an object with the method).
-- **Agent skills** (`.claude/skills/`): `auto-synthesize` (the primary suggest → confirm → generate flow), `npi-metadata`, `suggest-synthesis-columns`, and `generate-synthetic-data` package the workflow for Claude Code / Agent SDK sessions.
+- **Agent skill** (`.claude/skills/synthkit`): a single consolidated skill packaging the metadata → suggest → confirm → generate workflow for Claude Code / Agent SDK sessions, with early exits for metadata-only and template-only requests.
 - **Example**: `examples/npi_suggestion_example.py` — catalog discovery → NPI metadata extraction → suggestion → template.
 - New test files: `test_metadata.py`, `test_advisor.py`, `test_cli_metadata.py`
 
