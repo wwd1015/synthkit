@@ -140,16 +140,19 @@ class SynthKit:
         api_url: Optional[str] = None,
         api_token: Optional[str] = None,
         target_rows: int = 1000,
-        synthesis_method: str = "gaussian",
+        synthesis_method: Optional[str] = None,
         output_path: Optional[str] = None,
     ) -> SuggestionResult:
         """
         Suggest per-column actions (which columns to synthesize, anonymize,
-        keep, or drop) and build a ready-to-use template
+        keep, or drop), recommend a synthesis method, and build a
+        ready-to-use template
 
         NPI classification from the internal catalog API takes priority;
         columns without catalog metadata fall back to column-name patterns
-        and dtype/cardinality heuristics.
+        and dtype/cardinality heuristics. When synthesis_method is None the
+        method is recommended automatically from the data shape (row count,
+        column count, categorical share).
 
         Args:
             data_source: Path to data file or pandas DataFrame
@@ -159,12 +162,13 @@ class SynthKit:
             api_url: Base URL of the internal metadata API (or SYNTHKIT_API_URL)
             api_token: Bearer token for the API (or SYNTHKIT_API_TOKEN)
             target_rows: Number of synthetic rows the template should target
-            synthesis_method: Synthesis method to set on the template
+            synthesis_method: Synthesis method for the template; None (the
+                default) auto-recommends one based on the data shape
             output_path: Optional path to save the suggested template YAML
 
         Returns:
-            SuggestionResult with the template, per-column suggestions, and
-            the metadata used (if any)
+            SuggestionResult with the template, per-column suggestions,
+            the recommended method (with reason), and the metadata used
         """
         df = self._resolve_data(data_source)
 
@@ -175,6 +179,14 @@ class SynthKit:
 
         advisor = SynthesisAdvisor()
         suggestions = advisor.suggest(df, metadata=metadata)
+
+        if synthesis_method is None:
+            synthesis_method, method_reason = advisor.recommend_method(
+                df, suggestions
+            )
+        else:
+            method_reason = "Explicitly requested"
+
         template = advisor.build_template(
             suggestions,
             target_rows=target_rows,
@@ -186,7 +198,10 @@ class SynthKit:
             logger.info("Suggested template saved to: %s", output_path)
 
         return SuggestionResult(
-            template=template, suggestions=suggestions, metadata=metadata
+            template=template,
+            suggestions=suggestions,
+            metadata=metadata,
+            method_reason=method_reason,
         )
 
     def get_column_info(self, data_source: Union[str, pd.DataFrame]) -> pd.DataFrame:

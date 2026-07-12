@@ -1,12 +1,13 @@
 ---
 name: suggest-synthesis-columns
-description: Automatically suggest which columns of a dataset should be synthesized, anonymized, kept, or dropped, based on NPI metadata from the internal catalog API plus name/dtype heuristics, and produce a ready-to-use SynthKit template. Use when the user asks which columns to synthesize, wants a template recommended, or wants to prepare data for safe sharing.
+description: Automatically suggest which columns of a dataset should be synthesized, anonymized, kept, or dropped — and which synthesis method to use — based on NPI metadata from the internal catalog API plus name/dtype heuristics, producing a ready-to-use SynthKit template. Use when the user asks which columns to synthesize, wants a template recommended, or wants to prepare data for safe sharing. For the full suggest-confirm-generate flow, use the auto-synthesize skill instead.
 ---
 
 # Suggest Columns for Synthesis
 
 Recommend a per-column action (`synthesize`, `anonymize:<type>`, `keep`,
-`drop`) for a dataset and emit a validated SynthKit template.
+`drop`) plus a synthesis method for a dataset, and emit a validated
+SynthKit template.
 
 ## How suggestions are made (priority order)
 
@@ -19,6 +20,11 @@ Recommend a per-column action (`synthesize`, `anonymize:<type>`, `keep`,
 3. **Dtype/cardinality heuristics** (low confidence) — numeric/datetime →
    synthesize; ~unique string columns → treat as identifiers; low-cardinality
    categoricals → keep.
+
+The synthesis **method** is also recommended from the data shape: `gaussian`
+for mostly-numeric or small data, `ctgan` for categorical-heavy data with
+5000+ rows, `tvae` for 50+ synthesized columns with 5000+ rows. Override
+with `--synthesis-method` / `synthesis_method=`.
 
 ## Steps
 
@@ -51,6 +57,7 @@ Recommend a per-column action (`synthesize`, `anonymize:<type>`, `keep`,
    print(result.summary_frame().to_string(index=False))
    print("Synthesize:", result.columns_to_synthesize)
    print("Anonymize:", result.columns_to_anonymize)
+   print("Method:", result.synthesis_method, "—", result.method_reason)
    ```
 
 4. **Show the user the suggestion table with reasons and confidence before

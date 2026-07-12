@@ -73,6 +73,12 @@ class SuggestionResult:
     template: Template
     suggestions: List[ColumnSuggestion]
     metadata: Optional[DatasetMetadata] = None
+    method_reason: str = ""
+
+    @property
+    def synthesis_method(self) -> str:
+        """The recommended (or explicitly chosen) synthesis method"""
+        return self.template.synthesis_method
 
     @property
     def columns_to_synthesize(self) -> List[str]:
@@ -120,6 +126,11 @@ _NAME_PATTERNS: List[Tuple[str, NPIClassification, Optional[str]]] = [
 # a probable identifier
 _IDENTIFIER_UNIQUENESS_THRESHOLD = 0.9
 
+# Thresholds for synthesis method recommendation
+_WIDE_DATASET_COLUMNS = 50   # above this many synthesized columns -> tvae
+_DEEP_LEARNING_MIN_ROWS = 5000  # ctgan/tvae need enough rows to train well
+_CATEGORICAL_HEAVY_SHARE = 0.5  # share of categorical synth columns -> ctgan
+
 
 class SynthesisAdvisor:
     """Suggests per-column template actions from NPI metadata and heuristics"""
@@ -150,6 +161,44 @@ class SynthesisAdvisor:
                     suggestion = self._suggest_from_dtype(df[column])
             suggestions.append(suggestion)
         return suggestions
+
+    def recommend_method(
+        self,
+        df: pd.DataFrame,
+        suggestions: List[ColumnSuggestion],
+    ) -> Tuple[str, str]:
+        """Recommend a synthesis method for the columns marked 'synthesize'
+
+        Returns:
+            (method, reason) — e.g. ('gaussian', 'mostly numeric columns...')
+        """
+        synth_cols = [s.column for s in suggestions if s.action == "synthesize"]
+        if not synth_cols:
+            return "gaussian", "No columns to synthesize — default method"
+
+        n_rows = len(df)
+        categorical = [
+            c for c in synth_cols
+            if not pd.api.types.is_numeric_dtype(df[c])
+            and not pd.api.types.is_datetime64_any_dtype(df[c])
+        ]
+        categorical_share = len(categorical) / len(synth_cols)
+
+        if len(synth_cols) > _WIDE_DATASET_COLUMNS and n_rows >= _DEEP_LEARNING_MIN_ROWS:
+            return "tvae", (
+                f"{len(synth_cols)} columns to synthesize — TVAE handles "
+                "high-dimensional data faster than CTGAN"
+            )
+        if categorical_share >= _CATEGORICAL_HEAVY_SHARE and n_rows >= _DEEP_LEARNING_MIN_ROWS:
+            return "ctgan", (
+                f"{categorical_share:.0%} of synthesized columns are "
+                "categorical and there are enough rows to train a GAN — "
+                "CTGAN models categorical data best"
+            )
+        return "gaussian", (
+            "Mostly numeric columns or a small dataset — Gaussian Copula is "
+            "fast, reliable, and preserves correlations"
+        )
 
     def build_template(
         self,

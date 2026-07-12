@@ -19,8 +19,47 @@ Template-driven synthetic data generation with anonymization and synthesis capab
 - **Quality reports**: Compare synthetic data against originals with per-column and correlation metrics
 - **Plugin registry**: Register custom anonymization types via `Anonymizer.register()` or the `@register_type` decorator
 - **NPI metadata integration**: Connect to an internal metadata catalog API (with an offline placeholder) to extract column-level NPI (Nonpublic Personal Information) classification
-- **Automatic column suggestions**: `synthkit suggest` recommends which columns to synthesize, anonymize, keep, or drop — driven by NPI metadata, column-name patterns, and dtype heuristics — and emits a ready-to-use template
-- **Agent skills**: `.claude/skills/` packages the metadata → suggestion → generation workflow for Claude Code / Agent SDK sessions
+- **Automatic suggestions**: `synthkit suggest` recommends which columns to synthesize, anonymize, keep, or drop — and which synthesis method to use — driven by NPI metadata, column-name patterns, and dtype heuristics, emitting a ready-to-use template
+- **Agent skills**: `.claude/skills/` packages the suggest → confirm → generate workflow for Claude Code / Agent SDK sessions
+
+## How It Works — the Agentic Workflow
+
+The intended use is conversational: a user asks Claude to synthesize a
+dataset, Claude recommends a full plan, the user confirms, and the data is
+generated directly.
+
+```mermaid
+flowchart LR
+    A["User: 'synthesize data.csv'"] --> B[Claude invokes<br/>auto-synthesize skill]
+    B --> C{Dataset in<br/>metadata catalog?}
+    C -- yes --> D[Internal API:<br/>NPI classification<br/>per column]
+    C -- no --> E[Best guess:<br/>name patterns +<br/>dtype heuristics]
+    D --> F[Suggestion: per-column actions<br/>+ synthesis method, with reasons<br/>and confidence]
+    E --> F
+    F --> G{User confirms<br/>or adjusts}
+    G -- confirmed --> H[Generate synthetic data<br/>+ quality report]
+    G -- adjust --> F
+```
+
+1. **Ask** — the user points Claude at a dataset ("make a safe synthetic
+   copy of `customers.csv`"). Claude picks up the `auto-synthesize` skill.
+2. **Suggest** — SynthKit connects to the internal metadata API (or the
+   built-in placeholder catalog) and extracts each column's NPI
+   classification. Columns the catalog doesn't know are classified by
+   best guess (name patterns like `ssn`/`email`/`salary`, then
+   dtype/cardinality). The result is a complete recommendation:
+   - **Fields**: which columns to `synthesize`, `anonymize:<type>`,
+     `keep`, or `drop` — each with a reason and a confidence level
+   - **Method**: which synthesizer fits the data shape (`gaussian` for
+     mostly-numeric/small data, `ctgan` for categorical-heavy data with
+     enough rows, `tvae` for very wide datasets)
+3. **Confirm** — Claude presents the plan (flagging low-confidence
+   guesses) and waits for the user to confirm or adjust it. Nothing is
+   generated before confirmation.
+4. **Generate** — the confirmed template is run directly
+   (`sk.generate(df, plan.template)`), producing the synthetic dataset
+   plus a structured report of what was dropped/anonymized/synthesized and
+   how well distributions and correlations were preserved.
 - **Command-line interface**: Easy-to-use CLI for common tasks
 - **Programmatic API**: Python API for integration into existing workflows
 - **Reproducible**: Isolated RNG per processor instance — no global state mutation
@@ -156,6 +195,8 @@ result = sk.suggest_template(
 print(result.summary_frame())            # column, action, reason, confidence
 print(result.columns_to_synthesize)      # e.g. ['account_balance', 'annual_income']
 print(result.columns_to_anonymize)       # e.g. ['ssn', 'email', 'full_name']
+print(result.synthesis_method)           # auto-recommended, e.g. 'gaussian'
+print(result.method_reason)              # why that method fits the data
 
 # Generate straight from the suggested template
 generated = sk.generate("data.csv", result.template)
@@ -169,13 +210,24 @@ generated = sk.generate("data.csv", result.template)
 | Column-name patterns | medium | `ssn`, `email`, `*name*`, `salary`, `balance`, `dob`, … |
 | Dtype/cardinality | low | numeric/datetime → synthesize; near-unique strings → identifier; low-cardinality categoricals → keep |
 
+The synthesis **method** is recommended from the data shape (override with
+`--synthesis-method` / `synthesis_method=`):
+
+| Data shape | Recommended method |
+|---|---|
+| Mostly numeric, or fewer than 5000 rows | `gaussian` — fast, preserves correlations |
+| ≥50% categorical synthesized columns, 5000+ rows | `ctgan` — models categorical data best |
+| 50+ synthesized columns, 5000+ rows | `tvae` — handles high dimensionality |
+
 ### 5. Agent Skills
 
 The repo ships skills under `.claude/skills/` so Claude Code / Agent SDK
 sessions can drive the workflow end-to-end:
 
+- **`auto-synthesize`** — the primary flow: suggest fields + method, get the
+  user's confirmation, then generate the synthetic data directly
 - **`npi-metadata`** — fetch dataset/column NPI metadata from the internal API
-- **`suggest-synthesis-columns`** — recommend per-column actions and build a template
+- **`suggest-synthesis-columns`** — recommend per-column actions + method and build a template
 - **`generate-synthetic-data`** — run generation and verify quality
 
 ### 6. Custom Anonymization Types
@@ -308,8 +360,8 @@ synthkit/
   metadata_client.py   # Internal API client + offline placeholder catalog
   advisor.py           # SynthesisAdvisor — NPI-aware column suggestions
   cli.py               # Click CLI
-.claude/skills/        # Agent skills (npi-metadata, suggest-synthesis-columns,
-                       # generate-synthetic-data)
+.claude/skills/        # Agent skills (auto-synthesize, npi-metadata,
+                       # suggest-synthesis-columns, generate-synthetic-data)
 ```
 
 **Key classes**:

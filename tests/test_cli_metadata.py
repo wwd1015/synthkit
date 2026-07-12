@@ -95,11 +95,19 @@ class TestSuggestCommand:
         monkeypatch.delenv('SYNTHKIT_API_URL', raising=False)
         result = runner.invoke(main, ['suggest', str(sample_csv), '--json'])
         assert result.exit_code == 0
-        suggestions = json.loads(result.output)
-        by_col = {s['column']: s for s in suggestions}
+        payload = json.loads(result.output)
+        assert payload['synthesis_method'] == 'gaussian'
+        assert payload['method_reason']
+        by_col = {s['column']: s for s in payload['suggestions']}
         assert by_col['ssn']['action'] == 'anonymize:ssn'
         assert by_col['annual_income']['action'] == 'synthesize'
         assert 'confidence' in by_col['ssn']
+
+    def test_method_recommendation_shown(self, runner, sample_csv, monkeypatch):
+        monkeypatch.delenv('SYNTHKIT_API_URL', raising=False)
+        result = runner.invoke(main, ['suggest', str(sample_csv)])
+        assert result.exit_code == 0
+        assert 'Recommended synthesis method: gaussian' in result.output
 
     def test_unknown_dataset_errors(self, runner, sample_csv, monkeypatch):
         monkeypatch.delenv('SYNTHKIT_API_URL', raising=False)

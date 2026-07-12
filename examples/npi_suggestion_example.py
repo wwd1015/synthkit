@@ -59,6 +59,8 @@ def main():
 
     print(f"\nColumns to synthesize: {result.columns_to_synthesize}")
     print(f"Columns to anonymize:  {result.columns_to_anonymize}")
+    print(f"Recommended method:    {result.synthesis_method} "
+          f"({result.method_reason})")
     print("Template written to suggested_template.yaml")
 
     # --- 4. Generate synthetic data with the suggested template -----------

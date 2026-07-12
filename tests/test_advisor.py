@@ -164,6 +164,51 @@ class TestBuildTemplate:
         assert template.synthesis_method == "gaussian"
 
 
+class TestRecommendMethod:
+    """Synthesis method recommendation from data shape"""
+
+    def test_numeric_small_dataset_gaussian(self, advisor):
+        df = pd.DataFrame({"annual_income": [1.0] * 100,
+                           "account_balance": [2.0] * 100})
+        method, reason = advisor.recommend_method(df, advisor.suggest(df))
+        assert method == "gaussian"
+        assert reason
+
+    def test_no_synthesize_columns_gaussian(self, advisor):
+        df = pd.DataFrame({"tier": ["a", "b"] * 5})
+        method, _ = advisor.recommend_method(df, advisor.suggest(df))
+        assert method == "gaussian"
+
+    def test_categorical_heavy_large_dataset_ctgan(self, advisor):
+        n = 6000
+        df = pd.DataFrame({
+            "annual_income": [1.0] * n,
+            "diagnosis_a": (["flu", "cold", "none"] * n)[:n],
+            "diagnosis_b": (["x", "y", "z"] * n)[:n],
+        })
+        suggestions = advisor.suggest(df)
+        # sanity: the two diagnosis columns are sensitive -> synthesize
+        assert sum(s.action == "synthesize" for s in suggestions) == 3
+        method, reason = advisor.recommend_method(df, suggestions)
+        assert method == "ctgan"
+        assert "categorical" in reason
+
+    def test_categorical_heavy_small_dataset_stays_gaussian(self, advisor):
+        df = pd.DataFrame({
+            "diagnosis_a": ["flu", "cold"] * 10,
+            "diagnosis_b": ["x", "y"] * 10,
+        })
+        method, _ = advisor.recommend_method(df, advisor.suggest(df))
+        assert method == "gaussian"
+
+    def test_wide_large_dataset_tvae(self, advisor):
+        n = 6000
+        df = pd.DataFrame({f"metric_{i}": [1.5] * n for i in range(60)})
+        method, reason = advisor.recommend_method(df, advisor.suggest(df))
+        assert method == "tvae"
+        assert "high-dimensional" in reason
+
+
 class TestSynthKitSuggestTemplate:
     """End-to-end suggestion through the SynthKit facade"""
 
@@ -197,8 +242,17 @@ class TestSynthKitSuggestTemplate:
 
         assert "account_balance" in result.columns_to_synthesize
         assert "ssn" in result.columns_to_anonymize
+        assert result.synthesis_method == "gaussian"
+        assert result.method_reason
         assert result.template.target_rows == 200
         assert set(result.template.actions) == set(self.make_customers_df().columns)
+
+    def test_explicit_method_respected(self):
+        sk = SynthKit()
+        result = sk.suggest_template(
+            self.make_customers_df(), synthesis_method="ctgan")
+        assert result.synthesis_method == "ctgan"
+        assert result.method_reason == "Explicitly requested"
 
     def test_suggest_without_metadata(self):
         sk = SynthKit()

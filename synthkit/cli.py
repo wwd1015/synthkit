@@ -114,8 +114,9 @@ def info(data_file):
               help='Bearer token for the API (default: SYNTHKIT_API_TOKEN env var)')
 @click.option('-r', '--rows', type=int, default=1000,
               help='Target number of rows for the template (default: 1000)')
-@click.option('--synthesis-method', type=str, default='gaussian',
-              help='Synthesis method for the template (default: gaussian)')
+@click.option('--synthesis-method', type=str, default=None,
+              help='Synthesis method for the template '
+                   '(default: auto-recommended from the data shape)')
 @click.option('-o', '--output', type=click.Path(),
               help='Save the suggested template to this YAML file')
 @click.option('--json', 'as_json', is_flag=True,
@@ -145,8 +146,11 @@ def suggest(data_file, dataset_id, api_url, api_token, rows,
         )
 
         if as_json:
-            click.echo(json_module.dumps(
-                [s.to_dict() for s in result.suggestions], indent=2))
+            click.echo(json_module.dumps({
+                'synthesis_method': result.synthesis_method,
+                'method_reason': result.method_reason,
+                'suggestions': [s.to_dict() for s in result.suggestions],
+            }, indent=2))
         else:
             if result.metadata is not None:
                 click.echo(f"Using catalog metadata for dataset: "
@@ -159,6 +163,9 @@ def suggest(data_file, dataset_id, api_url, api_token, rows,
                        f"{result.columns_to_synthesize or '(none)'}")
             click.echo(f"Columns to anonymize:  "
                        f"{result.columns_to_anonymize or '(none)'}")
+            click.echo(f"\nRecommended synthesis method: "
+                       f"{result.synthesis_method}")
+            click.echo(f"  {result.method_reason}")
 
         if output:
             click.echo(f"\nSuggested template saved to: {output}")
